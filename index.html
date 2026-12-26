@@ -136,7 +136,7 @@
       </section>
 
       <section id="ubuntuAdminPanel" class="admin-box hidden">
-        <div style="font-weight:900;color:#fbbf24">Ubuntu管理モード（全操作有効）</div>
+        <div style="font-weight:900;color:#fbbf24">Ubuntu管理モード（全表示・記録は ren 固定）</div>
         <div class="controls" style="justify-content:flex-start">
           <input id="customJpInp" class="inp" style="width:170px" placeholder="表示ワード" />
           <input id="customRomaInp" class="inp" style="width:180px" placeholder="roma (例: towa)" />
@@ -237,7 +237,7 @@
 
     let users = loadJSON(USERS_KEY, {});
     let customWords = loadJSON(CUSTOM_KEY, {});
-    let currentUser = localStorage.getItem(SESSION_KEY) || '';
+    let currentUser = isUbuntuAdmin ? 'ren' : (localStorage.getItem(SESSION_KEY) || '');
     let deviceMode = localStorage.getItem(DEVICE_KEY) || (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'phone' : 'pc');
 
     let diff = 'easy', rankFilter = 'all', duration = 60, timeLeft = 60;
@@ -304,17 +304,21 @@
     }
 
     function getBest() {
-      if (!currentUser || !users[currentUser]) return 0;
-      return Number(users[currentUser].best || 0);
+      const key = isUbuntuAdmin ? 'ren' : currentUser;
+      if (!key || !users[key]) return 0;
+      return Number(users[key].best || 0);
     }
     function setBest(v) {
-      if (!currentUser || !users[currentUser]) return;
-      users[currentUser].best = Math.max(Number(users[currentUser].best || 0), v);
+      const key = isUbuntuAdmin ? 'ren' : currentUser;
+      if (!key) return;
+      users[key] = users[key] || { hash: '', best: 0 };
+      users[key].best = Math.max(Number(users[key].best || 0), v);
       saveJSON(USERS_KEY, users);
     }
 
     function updateStats() {
-      el('userLabel').textContent = currentUser || 'ゲスト';
+      const displayName = isUbuntuAdmin ? 'ren' : (currentUser || 'ゲスト');
+      el('userLabel').textContent = displayName;
       el('bestScore').textContent = getBest().toLocaleString();
       el('timeVal').textContent = timeLeft;
       el('scoreVal').textContent = score.toLocaleString();
@@ -325,14 +329,15 @@
     }
 
     function renderRanking() {
-      const list = loadJSON(RANK_KEY, []);
+      let list = loadJSON(RANK_KEY, []);
+      if (isUbuntuAdmin) list = list.filter(r => r.username === 'ren');
       const filtered = rankFilter === 'all' ? list : list.filter(r => r.diff === rankFilter);
       if (!filtered.length) {
         el('rankList').innerHTML = '<div class="kana">まだ記録がありません</div>';
         return;
       }
       el('rankList').innerHTML = filtered.slice(0, 10).map((r, i) =>
-        `<div class="rank-row"><span>#${i + 1} ${r.username} <span class="kana">(${r.diff})</span></span><span>${Number(r.score).toLocaleString()} pt（${r.kpm} 打/分）</span></div>`
+        `<div class="rank-row"><span>#${i + 1} ${isUbuntuAdmin ? 'ren' : r.username} <span class="kana">(${r.diff})</span></span><span>${Number(r.score).toLocaleString()} pt（${r.kpm} 打/分）</span></div>`
       ).join('');
     }
 
@@ -365,7 +370,7 @@
     }
 
     function startGame() {
-      if (!currentUser) { el('authOverlay').classList.remove('hidden'); return; }
+      if (!isUbuntuAdmin && !currentUser) { el('authOverlay').classList.remove('hidden'); return; }
       clearInterval(timerId);
       timeLeft = duration; score = 0; combo = 0; miss = 0; streakMiss = 0; typedCount = 0;
       running = true; queue = [];
@@ -388,9 +393,10 @@
       running = false;
       setBest(score);
       const kpm = Math.round((typedCount / Math.max(1, duration)) * 60);
-      if (score > 0 && currentUser) {
+      const saver = isUbuntuAdmin ? 'ren' : currentUser;
+      if (score > 0 && saver) {
         const list = loadJSON(RANK_KEY, []);
-        list.push({ username: currentUser, score, kpm, miss, diff, at: Date.now() });
+        list.push({ username: saver, score, kpm, miss, diff, at: Date.now() });
         list.sort((a, b) => b.score - a.score);
         saveJSON(RANK_KEY, list.slice(0, 50));
         renderRanking();
@@ -431,6 +437,12 @@
     }
 
     el('authSubmitBtn').onclick = async () => {
+      if (isUbuntuAdmin) {
+        currentUser = 'ren';
+        el('authOverlay').classList.add('hidden');
+        updateStats();
+        return;
+      }
       const name = el('authName').value.trim();
       const pass = el('authPass').value;
       if (!name) { el('authErr').textContent = '名前を入力してね'; return; }
@@ -452,6 +464,7 @@
     };
 
     el('logoutBtn').onclick = () => {
+      if (isUbuntuAdmin) return;
       el('authName').value = currentUser;
       el('authPass').value = '';
       el('authOverlay').classList.remove('hidden');
@@ -465,7 +478,11 @@
     document.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => { document.querySelectorAll('[data-sec]').forEach(x => x.classList.remove('active')); b.classList.add('active'); duration = Number(b.dataset.sec); if (!running) { timeLeft = duration; updateStats(); } });
     el('startBtn').onclick = startGame;
 
-    if (isUbuntuAdmin) el('ubuntuAdminPanel').classList.remove('hidden');
+    if (isUbuntuAdmin) {
+      currentUser = 'ren';
+      el('ubuntuAdminPanel').classList.remove('hidden');
+      el('logoutBtn').classList.add('hidden');
+    }
     el('addCustomWordBtn')?.addEventListener('click', () => {
       const jp = el('customJpInp').value.trim();
       const roma = el('customRomaInp').value.trim().toLowerCase();
@@ -498,7 +515,7 @@
     syncDeviceUI();
     updateStats();
     renderRanking();
-    if (currentUser && users[currentUser]) el('authOverlay').classList.add('hidden');
+    if (isUbuntuAdmin || (currentUser && users[currentUser])) el('authOverlay').classList.add('hidden');
   </script>
 </body>
 </html>
