@@ -60,10 +60,10 @@
   </style>
 </head>
 <body>
-  <div id="authOverlay" class="auth-overlay">
+  <div id="authOverlay" class="auth-overlay hidden">
     <div class="auth-card">
       <div class="brand" style="text-align:center">renタイピング</div>
-      <div class="kana" style="text-align:center">名前とパスワードを入力（新規は自動登録・記録保持）</div>
+      <div class="kana" style="text-align:center">名前とパスワードを入力（新規は自動登録・次回から自動ログイン）</div>
       <div class="device-pick">
         <button class="btn active" id="authDevPhone" data-dev="phone" type="button">📱 スマホ</button>
         <button class="btn" id="authDevPc" data-dev="pc" type="button">💻 パソコン</button>
@@ -79,7 +79,7 @@
     <div class="brand">renタイピング</div>
     <div class="h-right">
       <div class="pill live" id="liveBadge">同期: 接続中</div>
-      <div class="pill">👤 <span id="userLabel">ゲスト</span></div>
+      <div class="pill">👤 <span id="userLabel">クリエイター</span></div>
       <div class="pill">ベスト: <span id="bestScore">0</span> pt</div>
       <button class="btn active" id="devPhoneBtn" data-dev="phone" type="button">📱 スマホ</button>
       <button class="btn" id="devPcBtn" data-dev="pc" type="button">💻 パソコン</button>
@@ -138,7 +138,7 @@
       </section>
 
       <section id="ubuntuAdminPanel" class="admin-box hidden">
-        <div style="font-weight:900;color:#fbbf24">Ubuntu管理モード（全員同期・記録は ren 固定）</div>
+        <div style="font-weight:900;color:#fbbf24">Ubuntu管理モード（全員同期・記録は クリエイター 固定）</div>
         <div class="controls" style="justify-content:flex-start">
           <input id="customJpInp" class="inp" style="width:170px" placeholder="表示ワード" />
           <input id="customRomaInp" class="inp" style="width:180px" placeholder="roma (例: towa)" />
@@ -175,6 +175,7 @@
     const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const UBUNTU_ADMIN_TOKEN = 'CHANGE_ME_UBUNTU_TOKEN';
+    const CREATOR_NAME = 'クリエイター';
     const qs = new URLSearchParams(location.search);
     if (qs.get('ubuntu_admin') === UBUNTU_ADMIN_TOKEN) {
       localStorage.setItem('ren_typing_ubuntu_admin', '1');
@@ -245,7 +246,7 @@
 
     let users = loadJSON(USERS_KEY, {});
     let customWords = loadJSON(CUSTOM_KEY, {});
-    let currentUser = isUbuntuAdmin ? 'ren' : (localStorage.getItem(SESSION_KEY) || '');
+    let currentUser = isUbuntuAdmin ? CREATOR_NAME : (localStorage.getItem(SESSION_KEY) || '');
     let deviceMode = localStorage.getItem(DEVICE_KEY) || (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'phone' : 'pc');
     let liveOverride = null;
     let remoteScores = [];
@@ -313,11 +314,11 @@
     }
 
     function getBest() {
-      const key = isUbuntuAdmin ? 'ren' : currentUser;
+      const key = isUbuntuAdmin ? CREATOR_NAME : currentUser;
       return Number(users[key]?.best || 0);
     }
     function setBest(v) {
-      const key = isUbuntuAdmin ? 'ren' : currentUser;
+      const key = isUbuntuAdmin ? CREATOR_NAME : currentUser;
       if (!key) return;
       users[key] = users[key] || { hash: '', best: 0 };
       users[key].best = Math.max(Number(users[key].best || 0), v);
@@ -327,7 +328,7 @@
     function updateStats() {
       const lockLabel = liveOverride?.mode === 'ren_only' ? '全員同期: ren固定' : (liveOverride ? '全員同期: 配信中' : '同期: オンライン');
       el('liveBadge').textContent = lockLabel;
-      el('userLabel').textContent = isUbuntuAdmin ? 'ren' : (currentUser || 'ゲスト');
+      el('userLabel').textContent = isUbuntuAdmin ? CREATOR_NAME : (currentUser || 'ゲスト');
       el('bestScore').textContent = getBest().toLocaleString();
       el('timeVal').textContent = timeLeft;
       el('scoreVal').textContent = score.toLocaleString();
@@ -339,15 +340,14 @@
 
     function renderRanking() {
       const localList = loadJSON(RANK_KEY, []);
-      let merged = [...remoteScores, ...localList].sort((a, b) => b.score - a.score);
-      if (isUbuntuAdmin) merged = merged.filter(r => r.username === 'ren');
+      const merged = [...remoteScores, ...localList].sort((a, b) => b.score - a.score);
       const filtered = rankFilter === 'all' ? merged : merged.filter(r => (r.diff || 'normal') === rankFilter);
       if (!filtered.length) {
         el('rankList').innerHTML = '<div class="kana">まだ記録がありません</div>';
         return;
       }
       el('rankList').innerHTML = filtered.slice(0, 10).map((r, i) =>
-        `<div class="rank-row"><span>#${i + 1} ${isUbuntuAdmin ? 'ren' : r.username} <span class="kana">(${r.diff || 'normal'})</span></span><span>${Number(r.score).toLocaleString()} pt（${r.kpm} 打/分）</span></div>`
+        `<div class="rank-row"><span>#${i + 1} ${r.username} <span class="kana">(${r.diff || 'normal'})</span></span><span>${Number(r.score).toLocaleString()} pt（${r.kpm} 打/分）</span></div>`
       ).join('');
     }
 
@@ -406,7 +406,7 @@
       running = false;
       setBest(score);
       const kpm = Math.round((typedCount / Math.max(1, duration)) * 60);
-      const saver = isUbuntuAdmin ? 'ren' : currentUser;
+      const saver = isUbuntuAdmin ? CREATOR_NAME : currentUser;
       if (score > 0 && saver) {
         const entry = { username: saver, score, kpm, miss, diff, at: Date.now() };
         const localList = loadJSON(RANK_KEY, []);
@@ -487,7 +487,7 @@
     }
 
     el('authSubmitBtn').onclick = async () => {
-      if (isUbuntuAdmin) { currentUser = 'ren'; el('authOverlay').classList.add('hidden'); updateStats(); return; }
+      if (isUbuntuAdmin) { currentUser = CREATOR_NAME; el('authOverlay').classList.add('hidden'); updateStats(); return; }
       const name = el('authName').value.trim();
       const pass = el('authPass').value;
       if (!name) { el('authErr').textContent = '名前を入力してね'; return; }
@@ -509,7 +509,7 @@
     document.querySelectorAll('[data-sec]').forEach(b => b.onclick = () => { document.querySelectorAll('[data-sec]').forEach(x => x.classList.remove('active')); b.classList.add('active'); duration = Number(b.dataset.sec); if (!running) { timeLeft = duration; updateStats(); } });
     el('startBtn').onclick = startGame;
 
-    if (isUbuntuAdmin) { currentUser = 'ren'; el('ubuntuAdminPanel').classList.remove('hidden'); el('logoutBtn').classList.add('hidden'); }
+    if (isUbuntuAdmin) { currentUser = CREATOR_NAME; el('ubuntuAdminPanel').classList.remove('hidden'); el('logoutBtn').classList.add('hidden'); }
     el('addCustomWordBtn')?.addEventListener('click', () => {
       const jp = el('customJpInp').value.trim(); const roma = el('customRomaInp').value.trim().toLowerCase(); const d = el('customDiffSel').value;
       if (!jp || !roma) return;
@@ -517,7 +517,7 @@
       saveJSON(CUSTOM_KEY, customWords); el('customJpInp').value = ''; el('customRomaInp').value = '';
       queue = []; if (running && diff === d) pickWord();
     });
-    el('clearRankBtn')?.addEventListener('click', () => { localStorage.removeItem(RANK_KEY); renderRanking(); });
+    el('clearRankBtn')?.addEventListener('click', () => { localStorage.removeItem(RANK_KEY); remoteScores = []; renderRanking(); });
 
     window.addEventListener('keydown', (e) => {
       if (!el('authOverlay').classList.contains('hidden')) { if (e.key === 'Enter') el('authSubmitBtn').click(); return; }
@@ -533,7 +533,7 @@
     updateStats();
     renderRanking();
     initRealtime();
-    if (isUbuntuAdmin || (currentUser && users[currentUser])) el('authOverlay').classList.add('hidden');
+    if (!isUbuntuAdmin && !currentUser) el('authOverlay').classList.remove('hidden');
   </script>
 </body>
 </html>
